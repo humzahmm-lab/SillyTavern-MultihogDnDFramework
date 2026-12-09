@@ -211,3 +211,14 @@ describe('Custom Image API: NovelAI vibes', () => {
         expect(p.reference_information_extracted_multiple).toEqual([1]);
     });
 });
+
+describe('Custom Image API: NovelAI V5', () => {
+    it('explains that V5 has no Vibe Transfer before sending anything', async () => {
+        const f = vi.fn();
+        vi.stubGlobal('fetch', f);
+        const s = { ...getCustomImageDefaults(), customImageKey: 'k', customImageModel: 'nai-diffusion-5-full',
+            customImageRefs: [{ mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.4, info: 1 }] };
+        await expect(generateWithCustomImageApi(s, 'x')).rejects.toThrow(/V5 does not support Vibe Transfer/);
+        expect(f).not.toHaveBeenCalled();
+    });
+});

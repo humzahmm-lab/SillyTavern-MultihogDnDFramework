@@ -515,6 +515,9 @@ export async function generateWithCustomImageApi(s, prompt, opts = {}) {
     // NovelAI wants vibe images as PNGs at the output size (it encodes them itself).
     let vibeImages;
     if (s.customImagePreset === 'novelai') {
+        if (/diffusion-5/.test(model) && refs.some(r => r.mode === 'vibe')) {
+            throw new Error('NovelAI V5 does not support Vibe Transfer yet. Set the model to nai-diffusion-4-5-full, or switch the references to Precise.');
+        }
         vibeImages = [];
         for (const ref of refs.filter(r => r.mode === 'vibe')) {
             vibeImages.push(await resizedPngBase64(ref.dataUrl, width, height));
