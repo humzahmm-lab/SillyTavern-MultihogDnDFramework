@@ -258,6 +258,7 @@
                                     <option value="native">ST Image Generation Extension</option>
                                     <option value="pollinations">Pollinations.ai</option>
                                     <option value="horde">AI Horde</option>
+                                    <option value="custom">Custom Image API (NovelAI, OpenAI-compatible…)</option>
                                 </select>
                             </div>
 
@@ -281,6 +282,12 @@
                                 <div style="font-size: 0.72em; opacity: 0.5; margin-top: 2px; margin-bottom: 6px;">
                                     Get a free key at <a href="https://aihorde.net/register" target="_blank" style="color: #7ec8e3;">aihorde.net/register</a>.
                                 </div>
+
+                                <label class="checkbox_label" style="margin-bottom: 6px;">
+                                    <input id="rpg_tracker_horde_nsfw" type="checkbox" />
+                                    <span>Allow adult content</span>
+                                    <i class="fa-solid fa-circle-question interactable" title="Marks requests as NSFW so they only go to workers that accept adult content, and asks for results not to be censored. Without this, explicit images come back blurred or blacked out. Prompts and images pass through volunteers' machines."></i>
+                                </label>
 
                                 <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Model
                                     <i class="fa-solid fa-circle-question interactable" title="Exact AI Horde model name (e.g. stable_diffusion_xl, AlbedoBase XL (SDXL), Anything Diffusion). Leave blank to let the horde pick any available model."></i>
@@ -343,6 +350,75 @@
                                         <input id="rpg_tracker_horde_height" type="number" min="64" max="3072" step="64" class="text_pole" style="font-size: 0.85em; width: 100%;" />
                                     </div>
                                 </div>
+                            </div>
+
+
+                            <div id="rpg_tracker_custom_image_group" style="display: none; margin-bottom: 6px; padding-left: 4px;">
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Preset
+                                    <i class="fa-solid fa-circle-question interactable" title="Fills in the endpoint, template and response settings for a known service. Your key and reference images are kept when switching."></i>
+                                </label>
+                                <select id="rpg_tracker_custom_image_preset" class="text_pole" style="font-size: 0.85em; width: 100%; margin-bottom: 6px;">
+                                    <option value="novelai">NovelAI</option>
+                                    <option value="openai">OpenAI-compatible (/v1/images/generations)</option>
+                                    <option value="custom">Custom</option>
+                                </select>
+
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Endpoint URL</label>
+                                <input id="rpg_tracker_custom_image_url" type="text" class="text_pole" placeholder="https://…" style="font-size: 0.85em; margin-bottom: 6px;" />
+
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">API Key / Token
+                                    <i class="fa-solid fa-circle-question interactable" title="NovelAI: User Settings → Account → Get Persistent API Token (starts with pst-). Stored in your local extension settings."></i>
+                                </label>
+                                <input id="rpg_tracker_custom_image_key" type="password" class="text_pole" placeholder="pst-… / sk-…" style="font-size: 0.85em; margin-bottom: 6px;" />
+
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Model</label>
+                                <input id="rpg_tracker_custom_image_model" list="rpg_tracker_custom_image_model_list" type="text" class="text_pole" style="font-size: 0.85em; margin-bottom: 6px;" />
+                                <datalist id="rpg_tracker_custom_image_model_list"></datalist>
+
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-bottom: 6px;">
+                                    <div>
+                                        <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Width</label>
+                                        <input id="rpg_tracker_custom_image_width" type="number" min="64" max="4096" step="64" class="text_pole" style="font-size: 0.85em; width: 100%;" />
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Height</label>
+                                        <input id="rpg_tracker_custom_image_height" type="number" min="64" max="4096" step="64" class="text_pole" style="font-size: 0.85em; width: 100%;" />
+                                    </div>
+                                </div>
+
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Negative prompt</label>
+                                <textarea id="rpg_tracker_custom_image_negative" class="text_pole" rows="2" style="font-size: 0.8em; margin-bottom: 6px;"></textarea>
+
+                                <label class="checkbox_label" style="margin-bottom: 6px;">
+                                    <input id="rpg_tracker_custom_image_proxy" type="checkbox" />
+                                    <span>Send through the host's CORS proxy</span>
+                                    <i class="fa-solid fa-circle-question interactable" title="Needed for services that refuse direct browser requests (NovelAI). Uses /proxy/: built into TauriTavern; in SillyTavern set enableCorsProxy: true in config.yaml."></i>
+                                </label>
+
+                                <div id="rpg_tracker_custom_image_refs_block" style="margin-bottom: 6px;">
+                                    <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Reference images (NovelAI, up to 4)
+                                        <i class="fa-solid fa-circle-question interactable" title="Vibe = copy the art style and mood (each new vibe is encoded once, costing a little Anlas). Precise = keep a character's look and the art style (Precise Reference). Applied to every generated portrait."></i>
+                                    </label>
+                                    <div id="rpg_tracker_custom_image_refs" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px;"></div>
+                                    <input id="rpg_tracker_custom_image_ref_file" type="file" accept="image/*" multiple style="display: none;" />
+                                    <button id="rpg_tracker_custom_image_ref_add" class="menu_button interactable" style="font-size: 0.8em; width: 100%;"><i class="fa-solid fa-plus"></i> Add reference image</button>
+                                </div>
+
+                                <details style="margin-bottom: 6px;">
+                                    <summary style="font-size: 0.82em; opacity: 0.75; cursor: pointer;">Advanced: request template &amp; response</summary>
+                                    <label style="font-size: 0.78em; opacity: 0.7; display: block; margin: 6px 0 3px;">Auth header name / value prefix</label>
+                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-bottom: 6px;">
+                                        <input id="rpg_tracker_custom_image_auth_header" type="text" class="text_pole" placeholder="Authorization" style="font-size: 0.8em;" />
+                                        <input id="rpg_tracker_custom_image_auth_prefix" type="text" class="text_pole" placeholder="Bearer " style="font-size: 0.8em;" />
+                                    </div>
+                                    <label style="font-size: 0.78em; opacity: 0.7; display: block; margin-bottom: 3px;">Request body (JSON). Placeholders: {{prompt}} {{negative}} {{model}} {{width}} {{height}} {{seed}} {{key}} and the NovelAI reference arrays.</label>
+                                    <textarea id="rpg_tracker_custom_image_body" class="text_pole" rows="10" style="font-size: 0.75em; font-family: monospace; margin-bottom: 6px;"></textarea>
+                                    <label style="font-size: 0.78em; opacity: 0.7; display: block; margin-bottom: 3px;">Image location in a JSON reply (blank = auto-detect; zips and raw images are handled automatically)</label>
+                                    <input id="rpg_tracker_custom_image_response_path" type="text" class="text_pole" placeholder="e.g. data.0.b64_json" style="font-size: 0.8em;" />
+                                </details>
+
+                                <button id="rpg_tracker_custom_image_test" class="menu_button interactable" style="font-size: 0.85em; width: 100%;"><i class="fa-solid fa-flask"></i> Test with a sample prompt</button>
+                                <div id="rpg_tracker_custom_image_test_result" style="display: none; margin-top: 6px; font-size: 0.8em; text-align: center;"></div>
                             </div>
 
                             <label class="checkbox_label" style="padding-left: 4px;">
