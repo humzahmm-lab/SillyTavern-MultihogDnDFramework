@@ -18,6 +18,7 @@ import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../../map-evolutio
 import { DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT } from '../../world-progression-prompt.js';
 import { MAIN_SYSPROMPT_BACKUP_KEY } from './main-sysprompt-backup.js';
 import { DEFAULT_MAP_THEME } from './map-themes.js';
+import { getCustomImageDefaults } from '../features/custom-image-api.js';
 import {
     DEFAULT_ROUTER_AUTO_PASS_RESTRICTION,
     DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT,
@@ -297,6 +298,12 @@ export function buildDefaultSettings() {
 
         /** AI Horde's central validation rejected 'normal' with SchedulerMismatch; Anima shares Qwen-Image's pipeline family, whose published requirements restrict schedulers to 'simple'. */
         hordeScheduler: "simple",
+
+        /** AI Horde: mark requests as adult so workers don't blur/black out NSFW results (routes only to NSFW-accepting workers). */
+        hordeAllowNsfw: false,
+
+        /** Custom Image API source — any HTTP image API via endpoint + key + JSON template (see src/features/custom-image-api.js). */
+        ...getCustomImageDefaults(),
 
         inventoryWorthMode: "hover",   // 'hover' = worth shown as tooltip only | 'display' = coin badge shown inline
 

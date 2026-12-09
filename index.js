@@ -1,3 +1,4 @@
+import { initCustomImageApiUi, syncCustomImageApiUi } from './src/features/custom-image-api-ui.js';
 import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
 import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, migrateCustomFields, saveChatState, getActiveChatId, shouldPreserveLiveChatStateOnBoot, writeModuleSchemaBackup, getPendingModuleSchemaBackup, applyModuleSchemaBackup, applyDeletedCustomTagTombstones, recordDeletedCustomTags, clearDeletedCustomTagTombstones, saveProfile, deleteProfile, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, loadStockPromptsFromProfile, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptsFingerprintForSnapshot, normalizeBundledPromptsSnapshot, buildBundledPromptsSnapshot, getSnapshotCategoryBlocks, getPromptCategoryImpactBadge, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, stripChatStateGlobalUiPrefs, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates, writeCriticalSettingsBackup, stampCriticalSettingsSynced, applyCriticalSettingsBackup, isMainSyspromptBackupEnabled, captureMainSyspromptBackup, restoreMainSyspromptStash, hydrateMainSyspromptBackup, getEffectiveBackupText, getLiveMainSyspromptText, setLiveMainSyspromptText, maybeRestoreMainIfTrackerDisabled, isMainSyspromptSourceReady } from './state-manager.js';
 import { snapshotChatSetup, chatSetupsMatch, syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
@@ -4064,6 +4065,7 @@ async function loadProfile(name) {
     // Sync portrait connection settings UI
     $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'native');
     $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
+    $('#rpg_tracker_custom_image_group').toggle(s.portraitGeneratorSource === 'custom');
     $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
     $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
     $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!s.portraitUseStoryLookback);
@@ -7748,9 +7750,11 @@ function organizeConnectionSettingsUI() {
             saveSettings();
             $('#rpg_tracker_pollinations_group').toggle(settings.portraitGeneratorSource === 'pollinations');
             $('#rpg_tracker_horde_group').toggle(settings.portraitGeneratorSource === 'horde');
+            $('#rpg_tracker_custom_image_group').toggle(settings.portraitGeneratorSource === 'custom');
         });
         $('#rpg_tracker_pollinations_group').toggle((settings.portraitGeneratorSource || 'native') === 'pollinations');
         $('#rpg_tracker_horde_group').toggle((settings.portraitGeneratorSource || 'native') === 'horde');
+        $('#rpg_tracker_custom_image_group').toggle(settings.portraitGeneratorSource === 'custom');
 
         $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!settings.portraitSkipPromptDialog).on('change', function () {
             settings.portraitSkipPromptDialog = !!$(this).prop('checked');
@@ -7909,6 +7913,7 @@ function organizeConnectionSettingsUI() {
             $(this).val(settings.hordeHeight);
             saveSettings();
         });
+        initCustomImageApiUi(settings, saveSettings);
 
         $('#rpg_tracker_inventory_worth_mode').val(settings.inventoryWorthMode || 'hover').on('change', function () {
             settings.inventoryWorthMode = String($(this).val());
@@ -12865,6 +12870,7 @@ RULES:
             $('#rpg_portrait_generator_source').val(s.portraitGeneratorSource || 'native');
             $('#rpg_tracker_pollinations_group').toggle((s.portraitGeneratorSource || 'native') === 'pollinations');
             $('#rpg_tracker_horde_group').toggle((s.portraitGeneratorSource || 'native') === 'horde');
+            $('#rpg_tracker_custom_image_group').toggle(s.portraitGeneratorSource === 'custom');
             $('#rpg_tracker_portrait_skip_prompt').prop('checked', !!s.portraitSkipPromptDialog);
     $('#rpg_tracker_hide_image_gen_toasts').prop('checked', !!s.hideImageGenToasts);
             $('#rpg_tracker_portrait_use_story_lookback').prop('checked', !!s.portraitUseStoryLookback);
@@ -12891,6 +12897,7 @@ RULES:
             $('#rpg_tracker_horde_cfg').val(s.hordeCfgScale ?? 1);
             $('#rpg_tracker_horde_width').val(s.hordeWidth ?? 1024);
             $('#rpg_tracker_horde_height').val(s.hordeHeight ?? 1024);
+            syncCustomImageApiUi(s);
 
             $('#rpg_portrait_connection_source').val(s.portraitConnectionSource || 'default');
             $('#rpg_portrait_connection_profile').val(s.portraitConnectionProfileId || '');

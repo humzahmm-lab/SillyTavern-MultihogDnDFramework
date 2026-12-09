@@ -21,6 +21,7 @@ import {
 import { buildPortraitStoryContext, portraitStoryLookbackCount } from './src/state/portrait-story-lookback.js';
 import { canCommitPassForChat, createChatCommitGuard, chatCommitResult } from './src/state/pass-affinity.js';
 import { forgetMirroredImageRef } from './src/state/chat-self-heal.js';
+import { generateWithCustomImageApi } from './src/features/custom-image-api.js';
 
 /**
  * Portrait/location AI generation toast — info/success can be hidden via settings.
@@ -487,6 +488,11 @@ export async function generateWithHordeAsync(prompt, opts = {}) {
     if (s.hordeScheduler) params.scheduler = s.hordeScheduler;
 
     const payload = { prompt, params, r2: false };
+    if (s.hordeAllowNsfw) {
+        // Adult content allowed: route only to NSFW-accepting workers and don't censor results.
+        payload.nsfw = true;
+        payload.censor_nsfw = false;
+    }
     if (s.hordeModel) payload.models = [s.hordeModel];
 
     console.log('[RPG Tracker] AI Horde: submitting generation request', { params, models: payload.models || '(any)' });
@@ -834,11 +840,14 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
 
     const isNative = s.portraitGeneratorSource === 'native';
     const isHorde = s.portraitGeneratorSource === 'horde';
+    const isCustom = s.portraitGeneratorSource === 'custom';
     const subText = isNative
         ? 'Edit the prompt below, then copy it or generate directly with the ST Image Generation extension'
         : isHorde
             ? 'Edit the prompt below, then copy it or generate directly with the AI Horde'
-            : 'Edit the prompt below, then copy it or generate directly with Pollinations.ai';
+            : isCustom
+                ? 'Edit the prompt below, then copy it or generate directly with your Custom Image API'
+                : 'Edit the prompt below, then copy it or generate directly with Pollinations.ai';
 
     const textareaId = `rt-ai-prompt-${Date.now()}`;
     const skipCheckboxId = `rt-skip-prompt-${Date.now()}`;
@@ -853,7 +862,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
     </div>`;
 
     const popupOpts = {
-        okButton: isNative ? '🎨 Generate with ST Image Gen' : isHorde ? '🎨 Generate with AI Horde' : '🎨 Generate with Pollinations',
+        okButton: isNative ? '🎨 Generate with ST Image Gen' : isHorde ? '🎨 Generate with AI Horde' : isCustom ? '🎨 Generate with Custom API' : '🎨 Generate with Pollinations',
         cancelButton: 'Cancel',
         wide: false,
         customButtons: [
@@ -896,6 +905,8 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
             await generateWithNativeExtension(finalPrompt, entityName, localApply, refresh);
         } else if (isHorde) {
             await generateWithHorde(finalPrompt, entityName, localApply, refresh);
+        } else if (isCustom) {
+            await generateWithHorde(finalPrompt, entityName, localApply, refresh, 'your Custom Image API');
         } else {
             // Generate with Pollinations
             await generateWithPollinations(finalPrompt, entityName, localApply, refresh);
@@ -919,6 +930,10 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
 
     if (isHorde) {
         return await generateWithHordeAsync(prompt, { signal: externalSignal });
+    }
+
+    if (s.portraitGeneratorSource === 'custom') {
+        return await generateWithCustomImageApi(s, prompt, { signal: externalSignal, onSettingsChanged: () => saveSettings() });
     }
 
     if (isNative) {
@@ -1292,7 +1307,7 @@ export async function generateWithNativeExtension(prompt, entityName, localApply
  * @param {function} localApply
  * @param {function} refresh
  */
-export async function generateWithHorde(prompt, entityName, localApply, refresh) {
+export async function generateWithHorde(prompt, entityName, localApply, refresh, sourceLabel = 'AI Horde') {
     const ctx = SillyTavern.getContext();
     if (!ctx.callGenericPopup) return;
 
@@ -1313,7 +1328,7 @@ export async function generateWithHorde(prompt, entityName, localApply, refresh)
             if (img) { img.src = dataUrl; img.style.display = 'block'; }
             if (spinner) spinner.style.display = 'none';
         }).catch(err => {
-            console.error('[RPG Tracker] AI Horde: generation failed', err);
+            console.error(`[RPG Tracker] ${sourceLabel}: generation failed`, err);
             const spinner = document.getElementById(spinnerId);
             const errEl = document.getElementById(errorId);
             if (spinner) spinner.style.display = 'none';
@@ -1324,7 +1339,7 @@ export async function generateWithHorde(prompt, entityName, localApply, refresh)
             <b style="display:block;margin-bottom:8px;">🖼️ Generated Portrait — ${escapeHtml(entityName)}</b>
             <div style="position:relative;text-align:center;margin-bottom:10px;min-height:200px;">
                 <div id="${spinnerId}" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:0.9em;opacity:0.6;">
-                    <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>Generating image with AI Horde (this can take a minute)…
+                    <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>Generating image with ${escapeHtml(sourceLabel)} (this can take a minute)…
                 </div>
                 <img id="${imgId}" style="max-width:100%;max-height:400px;border-radius:8px;display:none;margin:0 auto;" />
                 <div id="${errorId}" style="display:none;color:#ff6b6b;font-size:0.9em;margin-top:10px;"></div>
