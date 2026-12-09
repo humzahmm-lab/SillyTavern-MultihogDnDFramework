@@ -121,7 +121,7 @@ export function getCustomImageDefaults() {
         customImageUseProxy: p.useProxy,
         customImageBody: p.body,
         customImageResponsePath: p.responsePath,
-        /** @type {{id:string, name:string, dataUrl:string, mode:'vibe'|'precise', strength:number, info:number, }[]} */
+        /** @type {{id:string, name:string, dataUrl:string, mode:'vibe'|'precise', strength:number, info:number, encoded?:{model:string, info:number, b64:string}}[]} */
         customImageRefs: [],
     };
 }
@@ -307,19 +307,16 @@ export function dataUrlToBase64(dataUrl) {
 
 /**
  * Builds the reference-image template variables from the stored references.
- * NovelAI takes vibe images as plain base64 PNGs and encodes them itself;
- * pass `vibeImages` to use pre-resized copies.
+ * Vibes must already carry their encoded vibe (see encodeNovelAiVibe).
  * @param {any[]} refs
- * @param {string[]} [vibeImages]
+ * @param {string} model
  */
-export function buildReferenceVars(refs, vibeImages) {
+export function buildReferenceVars(refs, model) {
     const list = Array.isArray(refs) ? refs.slice(0, MAX_REFERENCE_IMAGES) : [];
     const vibes = list.filter(r => r.mode === 'vibe');
     const precise = list.filter(r => r.mode === 'precise');
     return {
-        vibeImages: Array.isArray(vibeImages) && vibeImages.length === vibes.length
-            ? vibeImages
-            : vibes.map(r => dataUrlToBase64(r.dataUrl)),
+        vibeImages: vibes.map(r => (r.encoded && r.encoded.model === model ? r.encoded.b64 : dataUrlToBase64(r.dataUrl))),
         vibeInfo: vibes.map(r => Number(r.info ?? 1)),
         vibeStrengths: vibes.map(r => Number(r.strength ?? 0.6)),
         preciseImages: precise.map(r => dataUrlToBase64(r.paddedDataUrl || r.dataUrl)),
@@ -416,30 +413,24 @@ export async function responseToImage(resp, responsePath, useProxy, signal) {
     return await blobToDataUrl(await imgResp.blob());
 }
 
-const resizedCache = new Map();
-
 /**
- * Stretches an image to exactly w×h and returns it as base64 PNG (cached).
- * Falls back to the original bytes where no canvas is available.
+ * Encodes one image as a NovelAI vibe (costs a little Anlas once; cached on the reference).
+ * @returns {Promise<string>} base64 vibe
  */
-export async function resizedPngBase64(dataUrl, w, h) {
-    const key = `${w}x${h}:${dataUrl.length}:${dataUrl.slice(-64)}`;
-    if (resizedCache.has(key)) return resizedCache.get(key);
-    let out;
-    try {
-        const img = await loadImage(dataUrl);
-        const canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, w, h);
-        out = dataUrlToBase64(canvas.toDataURL('image/png'));
-    } catch {
-        out = dataUrlToBase64(dataUrl);
+export async function encodeNovelAiVibe(s, ref, signal) {
+    const useProxy = !!s.customImageUseProxy;
+    const url = 'https://image.novelai.net/ai/encode-vibe';
+    const resp = await fetch(proxied(url, useProxy), {
+        method: 'POST',
+        headers: { ...hostHeaders(useProxy), ...authHeaders(s), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: dataUrlToBase64(ref.dataUrl), information_extracted: Number(ref.info ?? 1), model: s.customImageModel }),
+        signal,
+    });
+    if (!resp.ok) {
+        const t = await resp.text().catch(() => '');
+        throw new Error(`NovelAI vibe encoding ${resp.status}${proxyHint(resp.status, useProxy)}: ${t.slice(0, 200)}`);
     }
-    if (resizedCache.size > 16) resizedCache.clear();
-    resizedCache.set(key, out);
-    return out;
+    return bytesToBase64(new Uint8Array(await resp.arrayBuffer()));
 }
 
 /** NovelAI fields older saved templates may lack; added only when missing. */
@@ -469,6 +460,16 @@ export function tidyNovelAiBody(body) {
     for (const key of Object.keys(p)) {
         if ((key.startsWith('reference_') || key.startsWith('director_reference_')) && Array.isArray(p[key]) && p[key].length === 0) {
             delete p[key];
+        }
+    }
+    // V4/V4.5 take pre-encoded vibes; the information-extracted list must not
+    // accompany them (NovelAI answers 500), and strengths over 1 in total are scaled down.
+    if (/^nai-diffusion-4/.test(String(body.model || '')) && Array.isArray(p.reference_image_multiple)) {
+        delete p.reference_information_extracted_multiple;
+        const st = p.reference_strength_multiple;
+        if (Array.isArray(st)) {
+            const total = st.reduce((a, v) => a + Math.abs(Number(v) || 0), 0);
+            if (total > 1) p.reference_strength_multiple = st.map(v => Number(v) / total);
         }
     }
     for (const [key, value] of Object.entries(NOVELAI_SAFE_PARAMS)) {
@@ -508,31 +509,31 @@ export async function generateWithCustomImageApi(s, prompt, opts = {}) {
     const useProxy = !!s.customImageUseProxy;
     const model = String(s.customImageModel || '').trim();
 
-    const refs = Array.isArray(s.customImageRefs) ? s.customImageRefs.slice(0, MAX_REFERENCE_IMAGES) : [];
-    const width = Number(s.customImageWidth) || 832;
-    const height = Number(s.customImageHeight) || 1216;
-
-    // NovelAI wants vibe images as PNGs at the output size (it encodes them itself).
-    let vibeImages;
+    // NovelAI vibes need encoding once per model; cache the result on the reference.
+    const refs = Array.isArray(s.customImageRefs) ? s.customImageRefs : [];
     if (s.customImagePreset === 'novelai') {
         if (/diffusion-5/.test(model) && refs.some(r => r.mode === 'vibe')) {
             throw new Error('NovelAI V5 does not support Vibe Transfer yet. Set the model to nai-diffusion-4-5-full, or switch the references to Precise.');
         }
-        vibeImages = [];
+        let changed = false;
         for (const ref of refs.filter(r => r.mode === 'vibe')) {
-            vibeImages.push(await resizedPngBase64(ref.dataUrl, width, height));
+            if (!ref.encoded || ref.encoded.model !== model || ref.encoded.info !== Number(ref.info ?? 1)) {
+                ref.encoded = { model, info: Number(ref.info ?? 1), b64: await encodeNovelAiVibe(s, ref, signal) };
+                changed = true;
+            }
         }
+        if (changed) opts.onSettingsChanged?.();
     }
 
     const vars = {
         prompt,
         negative: String(s.customImageNegative || ''),
         model,
-        width,
-        height,
+        width: Number(s.customImageWidth) || 832,
+        height: Number(s.customImageHeight) || 1216,
         seed: Math.floor(Math.random() * 4294967295),
         key: String(s.customImageKey || ''),
-        ...buildReferenceVars(refs, vibeImages),
+        ...buildReferenceVars(refs, model),
     };
     const body = fillTemplate(s.customImageBody, vars);
     if (s.customImagePreset === 'novelai') tidyNovelAiBody(body);

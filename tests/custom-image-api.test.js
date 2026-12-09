@@ -63,15 +63,13 @@ describe('Custom Image API: templates and lookups', () => {
         expect(nai.parameters.director_reference_images).toEqual([]);
     });
 
-    it('splits references into vibe and precise arrays, sending vibes as plain images', () => {
+    it('splits references into vibe and precise arrays, using cached vibe encodings', () => {
         const refs = [
-            { mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.5, info: 1 },
+            { mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.5, info: 1, encoded: { model: 'm', info: 1, b64: 'VIBE' } },
             { mode: 'precise', dataUrl: 'data:image/png;base64,BBB', paddedDataUrl: 'data:image/png;base64,PAD', strength: 0.9 },
         ];
-        expect(buildReferenceVars(refs).vibeImages).toEqual(['AAA']);
-        const v = buildReferenceVars(refs, ['SIZED']);
-        expect(v.vibeImages).toEqual(['SIZED']);
-        expect(v.vibeInfo).toEqual([1]);
+        const v = buildReferenceVars(refs, 'm');
+        expect(v.vibeImages).toEqual(['VIBE']);
         expect(v.vibeStrengths).toEqual([0.5]);
         expect(v.preciseImages).toEqual(['PAD']);
         expect(v.preciseStrengths).toEqual([0.9]);
@@ -127,10 +125,11 @@ describe('Custom Image API: zip and response handling', () => {
 });
 
 describe('Custom Image API: end-to-end request (mocked network)', () => {
-    it('sends a NovelAI request through the proxy with auth and decodes the zip', async () => {
+    it('sends a NovelAI request through the proxy with auth, encodes vibes once, and decodes the zip', async () => {
         const calls = [];
         vi.stubGlobal('fetch', vi.fn(async (url, init) => {
             calls.push({ url, init });
+            if (String(url).includes('encode-vibe')) return new Response(new Uint8Array([1, 2, 3]));
             return new Response(b64ToBytes(ZIP_DEFLATED), { headers: { 'content-type': 'application/x-zip-compressed' } });
         }));
         const s = {
@@ -138,14 +137,22 @@ describe('Custom Image API: end-to-end request (mocked network)', () => {
             customImageKey: 'pst-test',
             customImageRefs: [{ id: 'a', mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.6, info: 1 }],
         };
-        const out = await generateWithCustomImageApi(s, 'blonde lifeguard');
+        let saved = 0;
+        const out = await generateWithCustomImageApi(s, 'blonde lifeguard', { onSettingsChanged: () => { saved++; } });
         expect(out).toMatch(/^data:image\/png;base64,/);
-        expect(calls).toHaveLength(1);
-        expect(calls[0].url).toBe('/proxy/' + encodeURIComponent('https://image.novelai.net/ai/generate-image'));
-        expect(calls[0].init.headers.Authorization).toBe('Bearer pst-test');
-        const body = JSON.parse(calls[0].init.body);
+        expect(calls).toHaveLength(2);
+        expect(calls[0].url).toBe('/proxy/' + encodeURIComponent('https://image.novelai.net/ai/encode-vibe'));
+        expect(calls[1].url).toBe('/proxy/' + encodeURIComponent('https://image.novelai.net/ai/generate-image'));
+        expect(calls[1].init.headers.Authorization).toBe('Bearer pst-test');
+        const body = JSON.parse(calls[1].init.body);
         expect(body.input).toBe('blonde lifeguard');
-        expect(body.parameters.reference_image_multiple).toEqual(['AAA']);
+        expect(body.parameters.reference_image_multiple).toEqual(['AQID']);
+        expect(saved).toBe(1);
+
+        // Second run reuses the cached vibe encoding.
+        calls.length = 0;
+        await generateWithCustomImageApi(s, 'again');
+        expect(calls).toHaveLength(1);
     });
 
     it('explains a missing proxy on 404', async () => {
@@ -194,21 +201,31 @@ describe('Custom Image API: NovelAI body tidying', () => {
 });
 
 describe('Custom Image API: NovelAI vibes', () => {
-    it('sends vibe images directly in one request with no encode-vibe call', async () => {
+    it('encodes V4.5 vibes, then sends them without the information-extracted list', async () => {
         const calls = [];
         vi.stubGlobal('fetch', vi.fn(async (url, init) => {
             calls.push({ url, body: JSON.parse(init.body) });
+            if (String(url).includes('encode-vibe')) return new Response(new Uint8Array([1, 2, 3]));
             return new Response(b64ToBytes(ZIP_STORED), { status: 200, headers: { 'content-type': 'application/zip' } });
         }));
         const s = { ...getCustomImageDefaults(), customImageKey: 'k', customImageUseProxy: false,
-            customImageRefs: [{ mode: 'vibe', dataUrl: `data:image/png;base64,${PNG_B64}`, strength: 0.45, info: 1 }] };
+            customImageRefs: [
+                { mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.45, info: 1 },
+                { mode: 'vibe', dataUrl: 'data:image/png;base64,BBB', strength: 0.3, info: 1 },
+            ] };
         await generateWithCustomImageApi(s, 'a knight');
-        expect(calls).toHaveLength(1);
-        expect(calls[0].url).toContain('generate-image');
-        const p = calls[0].body.parameters;
-        expect(p.reference_image_multiple).toHaveLength(1);
-        expect(p.reference_strength_multiple).toEqual([0.45]);
-        expect(p.reference_information_extracted_multiple).toEqual([1]);
+        expect(calls.map(c => c.url.split('/').pop())).toEqual(['encode-vibe', 'encode-vibe', 'generate-image']);
+        const p = calls[2].body.parameters;
+        expect(p.reference_image_multiple).toEqual(['AQID', 'AQID']);
+        expect(p.reference_strength_multiple).toEqual([0.45, 0.3]);
+        expect('reference_information_extracted_multiple' in p).toBe(false);
+    });
+
+    it('scales vibe strengths down when they add up to more than 1', () => {
+        const body = { model: 'nai-diffusion-4-5-full', parameters: {
+            reference_image_multiple: ['a', 'b'], reference_strength_multiple: [0.8, 0.8], reference_information_extracted_multiple: [1, 1] } };
+        tidyNovelAiBody(body);
+        expect(body.parameters.reference_strength_multiple).toEqual([0.5, 0.5]);
     });
 });
 
