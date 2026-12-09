@@ -12,6 +12,7 @@ import {
     presetToSettings,
     proxied,
     responseToImage,
+    tidyNovelAiBody,
     unzipFirstFile,
 } from '../src/features/custom-image-api.js';
 import { buildDefaultSettings } from '../src/state/defaults.js';
@@ -162,5 +163,39 @@ describe('Custom Image API: end-to-end request (mocked network)', () => {
 
     it('requires an endpoint', async () => {
         await expect(generateWithCustomImageApi({ ...getCustomImageDefaults(), customImageUrl: '' }, 'x')).rejects.toThrow(/endpoint URL/);
+    });
+});
+
+describe('Custom Image API: NovelAI body tidying', () => {
+    it('drops empty reference arrays, keeps filled ones, and adds missing safe fields', () => {
+        const body = { parameters: {
+            reference_image_multiple: ['v1'], reference_strength_multiple: [0.4],
+            director_reference_images: [], director_reference_strength_values: [], legacy: true,
+        } };
+        tidyNovelAiBody(body);
+        expect(body.parameters.reference_image_multiple).toEqual(['v1']);
+        expect('director_reference_images' in body.parameters).toBe(false);
+        expect('director_reference_strength_values' in body.parameters).toBe(false);
+        expect(body.parameters.characterPrompts).toEqual([]);
+        expect(body.parameters.legacy).toBe(true);
+    });
+
+    it('sends no empty director arrays from the default NovelAI preset', async () => {
+        let sent;
+        vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+            sent = JSON.parse(init.body);
+            return new Response(b64ToBytes(ZIP_STORED), { status: 200, headers: { 'content-type': 'application/x-zip-compressed' } });
+        }));
+        const s = { ...getCustomImageDefaults(), customImageKey: 'k', customImageUseProxy: false, customImageRefs: [] };
+        await generateWithCustomImageApi(s, 'a knight');
+        const keys = Object.keys(sent.parameters);
+        expect(keys.some(k => k.startsWith('director_reference_'))).toBe(false);
+        expect(keys.some(k => k.startsWith('reference_'))).toBe(false);
+        expect(sent.parameters.characterPrompts).toEqual([]);
+    });
+
+    it('explains an HTML reply from a host without a proxy route', async () => {
+        const resp = new Response('<!DOCTYPE html><html><head><title>TauriTavern</title></head></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        await expect(responseToImage(resp, '', true)).rejects.toThrow(/no \/proxy route/);
     });
 });

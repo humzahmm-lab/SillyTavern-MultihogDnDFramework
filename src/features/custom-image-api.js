@@ -31,6 +31,18 @@ export const CUSTOM_IMAGE_PRESETS = {
             action: 'generate',
             parameters: {
                 params_version: 3,
+                prefer_brownian: true,
+                legacy: false,
+                legacy_v3_extend: false,
+                add_original_image: false,
+                deliberate_euler_ancestral_bug: false,
+                dynamic_thresholding: false,
+                controlnet_strength: 1,
+                cfg_rescale: 0,
+                sm: false,
+                sm_dyn: false,
+                use_coords: false,
+                characterPrompts: [],
                 width: '{{width}}',
                 height: '{{height}}',
                 scale: 5,
@@ -386,7 +398,12 @@ export async function responseToImage(resp, responsePath, useProxy, signal) {
         for (let i = lines.length - 1; i >= 0 && !json; i--) {
             try { json = JSON.parse(lines[i].slice(5).trim()); } catch { /* keep looking */ }
         }
-        if (!json) throw new Error(`Response was not an image, zip or JSON: ${text.slice(0, 200)}`);
+        if (!json) {
+            if (/^\s*<(!doctype|html)/i.test(text) && useProxy) {
+                throw new Error('The request went to the app instead of the image service: this host has no /proxy route. On TauriTavern, update to v2.5.0 or newer; on SillyTavern, set enableCorsProxy: true in config.yaml.');
+            }
+            throw new Error(`Response was not an image, zip or JSON: ${text.slice(0, 200)}`);
+        }
     }
     const found = findImageInJson(json, responsePath);
     if (!found) throw new Error(`No image found in the response${responsePath ? ` at "${responsePath}"` : ''}: ${text.slice(0, 200)}`);
@@ -414,6 +431,58 @@ export async function encodeNovelAiVibe(s, ref, signal) {
         throw new Error(`NovelAI vibe encoding ${resp.status}${proxyHint(resp.status, useProxy)}: ${t.slice(0, 200)}`);
     }
     return bytesToBase64(new Uint8Array(await resp.arrayBuffer()));
+}
+
+/** NovelAI fields older saved templates may lack; added only when missing. */
+const NOVELAI_SAFE_PARAMS = {
+    prefer_brownian: true,
+    legacy: false,
+    legacy_v3_extend: false,
+    add_original_image: false,
+    deliberate_euler_ancestral_bug: false,
+    dynamic_thresholding: false,
+    controlnet_strength: 1,
+    cfg_rescale: 0,
+    sm: false,
+    sm_dyn: false,
+    use_coords: false,
+    characterPrompts: [],
+};
+
+/**
+ * Makes a filled NovelAI body safe to send: drops empty reference arrays
+ * (NovelAI answers 500 to some of them) and fills in fields it expects.
+ * Mutates and returns the body.
+ */
+export function tidyNovelAiBody(body) {
+    const p = body && typeof body === 'object' ? body.parameters : null;
+    if (!p || typeof p !== 'object') return body;
+    for (const key of Object.keys(p)) {
+        if ((key.startsWith('reference_') || key.startsWith('director_reference_')) && Array.isArray(p[key]) && p[key].length === 0) {
+            delete p[key];
+        }
+    }
+    for (const [key, value] of Object.entries(NOVELAI_SAFE_PARAMS)) {
+        if (!(key in p)) p[key] = Array.isArray(value) ? [] : value;
+    }
+    return body;
+}
+
+/** An AbortSignal that fires when `outer` aborts or after `ms`. */
+function withTimeout(outer, ms) {
+    const ctl = new AbortController();
+    let timedOut = false;
+    const onAbort = () => ctl.abort(outer?.reason);
+    if (outer) {
+        if (outer.aborted) ctl.abort(outer.reason);
+        else outer.addEventListener('abort', onAbort, { once: true });
+    }
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
+    return {
+        signal: ctl.signal,
+        timedOut: () => timedOut,
+        clear: () => { clearTimeout(timer); outer?.removeEventListener?.('abort', onAbort); },
+    };
 }
 
 /**
@@ -454,13 +523,23 @@ export async function generateWithCustomImageApi(s, prompt, opts = {}) {
         ...buildReferenceVars(refs, model),
     };
     const body = fillTemplate(s.customImageBody, vars);
+    if (s.customImagePreset === 'novelai') tidyNovelAiBody(body);
 
-    const resp = await fetch(proxied(url, useProxy), {
-        method: 'POST',
-        headers: { ...hostHeaders(useProxy), ...authHeaders(s), 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal,
-    });
+    const timeout = withTimeout(signal, 120000);
+    let resp;
+    try {
+        resp = await fetch(proxied(url, useProxy), {
+            method: 'POST',
+            headers: { ...hostHeaders(useProxy), ...authHeaders(s), 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: timeout.signal,
+        });
+    } catch (err) {
+        if (timeout.timedOut()) throw new Error('Custom Image API: no reply after 2 minutes. The service may be busy; try again.');
+        throw err;
+    } finally {
+        timeout.clear();
+    }
     if (!resp.ok) {
         const t = await resp.text().catch(() => '');
         throw new Error(`Custom Image API ${resp.status}${proxyHint(resp.status, useProxy)}: ${t.slice(0, 300)}`);
