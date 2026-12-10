@@ -10928,3 +10928,9 @@ dialog .rt-dungeon-graph-asset-tip,
         }
     }
 }
+
+/* ((FOLD)) marker: collapsed sub-line */
+.rt-fold { display: block; }
+.rt-fold > .rt-fold-summary { cursor: pointer; opacity: 0.7; font-size: 0.9em; list-style: revert; }
+.rt-fold[open] > .rt-fold-summary { opacity: 0.9; }
+.rt-fold > .rt-fold-body { margin-top: 2px; padding-left: 12px; opacity: 0.85; white-space: normal; }

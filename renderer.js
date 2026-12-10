@@ -143,6 +143,12 @@ export function renderDayNightBadge(str) {
             : '';
 
         switch (rule.renderType) {
+            case 'fold': {
+                // Collapsed by default: the text stays in the memo for the model
+                // but is only shown in the panel when the reader opens it.
+                const summary = labelText ? escapeHtmlWithColor(labelText.replace(/:\s*$/, '')) : 'Details';
+                return `<details class="rt-entity-sub-line rt-fold"><summary class="rt-fold-summary">${summary}</summary><div class="rt-fold-body">${escapeHtmlWithColor(value)}</div></details>`;
+            }
             case 'pills':
                 return `<div class="rt-entity-sub-line rt-units-container">${labelHtml} ${renderPills(value, rule.color)}</div>`;
             case 'badge': {
@@ -626,6 +632,7 @@ export function renderDayNightBadge(str) {
         NPC:{ renderType: 'npc', example: 'Gandolf: (freeform NPC card; uses a matching Lorebook Agent portrait)' },
         XPBAR:{ renderType: 'xp_bar', example: '450/1000 Level 3 (XP/Progress)' }, XB:{ renderType: 'xp_bar', example: '450/1000 Level 3 (XP/Progress)', aliasOf: 'XPBAR' },
         TEXT:{ renderType: 'text', example: 'Some text (Plain)' },
+        FOLD:{ renderType: 'fold', example: 'Looks: ((FOLD)) Long description (collapsed until tapped; still read by the model)' }, HIDE:{ renderType: 'fold', example: 'Looks: ((HIDE)) Long description (collapsed)', aliasOf: 'FOLD' },
         BADGE:{ renderType: 'badge', example: 'Neutral (Reputation badge)' }, BDG:{ renderType: 'badge', example: 'Neutral (Reputation badge)', aliasOf: 'BADGE' },
         HIGHLIGHT:{ renderType: 'highlight', example: 'Emphasis (Bright highlight text)' }, HGT:{ renderType: 'highlight', example: 'Emphasis (Bright highlight text)', aliasOf: 'HIGHLIGHT' },
         OBJ:{ renderType: 'objective', example: '✓ Done (Checked quest bullet)' },
