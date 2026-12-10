@@ -50,6 +50,9 @@ function renderRefs(s) {
                 <label style="font-size:0.72em;opacity:0.75;display:flex;align-items:center;gap:4px;">Strength
                     <input type="number" class="text_pole rt-ci-ref-strength" min="0" max="1" step="0.05" value="${Number(r.strength ?? (r.mode === 'precise' ? 1 : 0.6))}" style="font-size:0.9em;width:60px;padding:1px 4px;height:20px;" />
                 </label>
+                ${r.mode === 'vibe' ? `<label style="font-size:0.72em;opacity:0.75;display:flex;align-items:center;gap:4px;" title="How much of the picture's content (faces, outfit, pose) the vibe copies. 1 = everything (NovelAI's default); around 0.5 = mostly the art style. Changing it re-encodes the image once (a couple of Anlas).">Info extracted
+                    <input type="number" class="text_pole rt-ci-ref-info" min="0.01" max="1" step="0.05" value="${Number(r.info ?? 1)}" style="font-size:0.9em;width:60px;padding:1px 4px;height:20px;" />
+                </label>` : ''}
             </div>
             <button class="menu_button interactable rt-ci-ref-remove" title="Remove" style="flex:none;padding:4px 8px;"><i class="fa-solid fa-trash"></i></button>
         </div>`).join(''));
@@ -163,6 +166,14 @@ export function initCustomImageApiUi(settings, saveSettings) {
             const ref = settings.customImageRefs?.[i];
             if (!ref) return;
             ref.strength = Math.max(0, Math.min(1, Number($(this).val()) || 0));
+            saveSettings();
+        })
+        .on('change.rtci', '.rt-ci-ref-info', function () {
+            const i = Number($(this).closest('[data-ref-index]').data('ref-index'));
+            const ref = settings.customImageRefs?.[i];
+            if (!ref) return;
+            ref.info = Math.max(0.01, Math.min(1, Number($(this).val()) || 1));
+            $(this).val(ref.info);
             saveSettings();
         })
         .on('click.rtci', '.rt-ci-ref-remove', function (e) {

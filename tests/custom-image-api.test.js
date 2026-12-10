@@ -239,3 +239,23 @@ describe('Custom Image API: NovelAI V5', () => {
         expect(f).not.toHaveBeenCalled();
     });
 });
+
+describe('Custom Image API: vibe information extracted', () => {
+    it('encodes with the chosen info value and re-encodes when it changes', async () => {
+        const encodes = [];
+        vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+            if (String(url).includes('encode-vibe')) {
+                encodes.push(JSON.parse(init.body).information_extracted);
+                return new Response(new Uint8Array([1, 2, 3]));
+            }
+            return new Response(b64ToBytes(ZIP_STORED), { status: 200, headers: { 'content-type': 'application/zip' } });
+        }));
+        const ref = { mode: 'vibe', dataUrl: 'data:image/png;base64,AAA', strength: 0.4, info: 0.5 };
+        const s = { ...getCustomImageDefaults(), customImageKey: 'k', customImageUseProxy: false, customImageRefs: [ref] };
+        await generateWithCustomImageApi(s, 'a');
+        await generateWithCustomImageApi(s, 'b');
+        ref.info = 0.8;
+        await generateWithCustomImageApi(s, 'c');
+        expect(encodes).toEqual([0.5, 0.8]);
+    });
+});
