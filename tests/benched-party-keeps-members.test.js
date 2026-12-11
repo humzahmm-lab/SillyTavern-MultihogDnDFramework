@@ -79,3 +79,23 @@ ${sheet('Lorraine', 'Desperate Housewife · Normal', 'Benched (caught on Route 2
         expect(benched.match(/Stats: All 10/g)).toHaveLength(5);
     });
 });
+
+describe('[REMOVE] for women who are gone for good', () => {
+    it('removes a sold woman and keeps the rest', () => {
+        const ai = `[BENCHED PARTY]
+[REMOVE] Pamela — sold to the South Lane stud barn
+[/BENCHED PARTY]`;
+        const merged = mergeMemo(PRIOR, ai);
+        const benched = merged.match(/\[BENCHED PARTY\]([\s\S]*?)\[\/BENCHED PARTY\]/)[1];
+        expect(benched).not.toContain('Pamela');
+        for (const n of ['Daisy', 'Trixie', 'Tessa']) expect(benched).toContain(`- ${n} (`);
+        expect(benched).not.toContain('[REMOVE]');
+    });
+
+    it('drops the block when the last stored woman is removed', () => {
+        const prior = `[BENCHED PARTY]\n${sheet('Daisy', 'Waitress · Normal/Fairy', 'Benched (PC Box 01)')}\n[/BENCHED PARTY]`;
+        const merged = mergeMemo(prior, '[BENCHED PARTY]\n[REMOVE] Daisy — released\n[/BENCHED PARTY]');
+        expect(merged).not.toContain('BENCHED PARTY');
+        expect(merged).not.toContain('NONE');
+    });
+});

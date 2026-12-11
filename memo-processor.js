@@ -493,6 +493,10 @@ export function mergeMemo(currentMemo, aiOutput) {
         if (tag.toUpperCase() === 'BENCHED PARTY' && !isRemoval) {
             mergedContent = keepUnmentionedBenchedMembers(currentMemo, aiOutput, newContent);
             if (!mergedContent) continue;
+            if (mergedContent === 'NONE') {
+                memo = memo.replace(new RegExp(`\\s*\\[${escapedTag}\\][\\s\\S]*?\\[\\/${escapedTag}\\]`, 'i'), '').trim();
+                continue;
+            }
         }
         if (tag.toUpperCase() === 'COMBAT') {
             if (isRemoval) {
@@ -784,20 +788,26 @@ function looseMemberKey(name) {
  * The tracker only sees a compact bench list and sometimes rewrites [BENCHED PARTY]
  * as a list instead of [BENCH]/[UNBENCH] commands. A rewrite must never silently delete
  * stored women: anyone in the prior bench who is missing from the new list stays, unless
- * the same reply moves her back into [PARTY] or [UNBENCH]es her. Command lines are
+ * the same reply moves her back into [PARTY], [UNBENCH]es her, or writes [REMOVE] Name
+ * (sold, given away, released). Command lines are
  * dropped here; applyBenchCommands handles them afterwards.
  * @returns {string} merged block content ('' when only commands remain)
  */
 function keepUnmentionedBenchedMembers(priorMemo, aiOutput, newContent) {
+    const lines = (newContent || '').split('\n').map(l => stripLeadingBullet(l.trim()));
+    const removed = lines
+        .map(l => l.match(/^\[REMOVE\]\s*(.+?)(?:\s+[—–-]\s+.*)?$/i))
+        .filter(Boolean)
+        .map(m => looseMemberKey(m[1]));
     const listOnly = (newContent || '').split('\n')
-        .filter(l => !/^\[(?:BENCH|UNBENCH)\]/i.test(stripLeadingBullet(l.trim())))
+        .filter(l => !/^\[(?:BENCH|UNBENCH|REMOVE)\]/i.test(stripLeadingBullet(l.trim())))
         .join('\n').trim();
     const newEntries = splitPartyMemberEntries(listOnly);
     const priorEntries = splitPartyMemberEntries(blockContentFromMemo(priorMemo, 'BENCHED PARTY'));
     if (!priorEntries.length) return listOnly;
 
     const present = new Set(newEntries.map(e => looseMemberKey(e.name)));
-    const leaving = new Set(extractBenchCommands(aiOutput).unbenches.map(looseMemberKey));
+    const leaving = new Set([...extractBenchCommands(aiOutput).unbenches.map(looseMemberKey), ...removed]);
     const newParty = parseMemoBlockContent(aiOutput, 'PARTY');
     for (const e of splitPartyMemberEntries(newParty || '')) leaving.add(looseMemberKey(e.name));
 
@@ -805,9 +815,9 @@ function keepUnmentionedBenchedMembers(priorMemo, aiOutput, newContent) {
         const k = looseMemberKey(e.name);
         return !present.has(k) && !leaving.has(k);
     });
-    if (!newEntries.length && !kept.length) return listOnly;
-    if (!kept.length) return listOnly;
-    return rebuildPartyBlockContent([...kept, ...newEntries]);
+    const listed = newEntries.filter(e => !removed.includes(looseMemberKey(e.name)));
+    if (!kept.length && !listed.length) return removed.length ? 'NONE' : listOnly;
+    return rebuildPartyBlockContent([...kept, ...listed]);
 }
 
 /** Ensures no member appears in both [PARTY] and [BENCHED PARTY] — benched wins. */
