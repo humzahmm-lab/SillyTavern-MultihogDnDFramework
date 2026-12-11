@@ -4594,6 +4594,8 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
     const inputId = `rt-portrait-url-${Date.now()}`;
     const fileId = `rt-portrait-file-${Date.now()}`;
     const browseBtnId = `rt-portrait-browse-${Date.now()}`;
+    const cropToggleId = `rt-portrait-crop-${Date.now()}`;
+    let cropOnApply = !!s.portraitCropOnUpload;
     const popupContent = `<div style="padding:10px;box-sizing:border-box;width:100%;">
             <b style="display:block;margin-bottom:8px;">Set Portrait — ${entityName}</b>
             ${previewHtml}
@@ -4603,6 +4605,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                 <button id="${browseBtnId}" class="menu_button" style="white-space:nowrap;flex-shrink:0;">Browse…</button>
             </div>
             <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
+            <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:0.85em;cursor:pointer;"><input id="${cropToggleId}" type="checkbox" ${s.portraitCropOnUpload ? 'checked' : ''}/> ✂️ Crop to a square before applying</label>
             <div style="font-size:0.78em;opacity:0.55;margin-top:5px;">Or drag &amp; drop onto the portrait box / paste (Ctrl+V) anywhere on this screen.</div>
         </div>`;
     const ctx = SillyTavern.getContext();
@@ -4644,7 +4647,7 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                 capturedRawUrl = await fileToDataUrl(file);
                 capturedUrl = '';
                 const urlInput = /** @type {HTMLInputElement|null} */ (document.getElementById(inputId));
-                if (urlInput) urlInput.value = '(image pasted — click Apply to crop ✔)';
+                if (urlInput) urlInput.value = '(image pasted — click Apply ✔)';
             } catch (err) {
                 console.error(err);
                 toastr['warning']('Could not read image from clipboard.', 'RPG Tracker');
@@ -4676,11 +4679,20 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
                 try {
                     capturedRawUrl = await fileToDataUrl(file);
                     capturedUrl = '';
-                    if (urlInput) urlInput.value = '(file selected — click Apply to crop ✔)';
+                    if (urlInput) urlInput.value = '(file selected — click Apply ✔)';
                 } catch (err) {
                     console.error(err);
                     toastr['warning']('Could not read image file.', 'RPG Tracker');
                 }
+            });
+        }
+
+        const cropToggle = /** @type {HTMLInputElement|null} */ (document.getElementById(cropToggleId));
+        if (cropToggle) {
+            cropToggle.addEventListener('change', () => {
+                cropOnApply = !!cropToggle.checked;
+                s.portraitCropOnUpload = cropOnApply;
+                saveSettings();
             });
         }
 
@@ -4987,7 +4999,9 @@ async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null
             toastr['error']('AI portrait generation failed: ' + (err.message || err), 'RPG Tracker');
         }
     } else if (result) {
-        if (capturedRawUrl) {
+        if (capturedRawUrl && !cropOnApply) {
+            await localApply(capturedRawUrl);
+        } else if (capturedRawUrl) {
             try {
                 const cropped = await ctx.callGenericPopup(
                     'Set the crop position of the portrait',
