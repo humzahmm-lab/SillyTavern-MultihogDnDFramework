@@ -1592,6 +1592,19 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         continue;
                     }
 
+                    // 2a. Compact bench stub: "Name (Class): Benched (reason)". The tracker
+                    // sometimes stores a boxed woman this way (no stat sheet yet); give her
+                    // her own card instead of folding the line into the previous woman.
+                    if (!hpMatch && tag === 'BENCHED PARTY') {
+                        const stub = line.match(/^(.+?):\s*(Benched\b.*)$/i);
+                        if (stub && !/^status$/i.test(stub[1].trim())) {
+                            currentEntity = stub[1].trim();
+                            lastEntityIdx = results.length;
+                            results.push(`<div class="rt-entity-row"><div class="rt-entity-name">${escapeHtmlWithColor(currentEntity)}</div></div><div class="rt-entity-sub-line rt-units-container"><span class="rt-entity-sub-label">Status:</span> ${renderPills(stub[2].trim())}</div>`);
+                            continue;
+                        }
+                    }
+
                     // 2b. CHARACTER/PARTY plain-name fallback anchor:
                     // If no HP pattern matched and this is a CHARACTER or PARTY block
                     // and we have no active entity yet, treat the first line as the entity name

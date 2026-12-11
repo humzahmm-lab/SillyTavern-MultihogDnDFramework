@@ -67,3 +67,15 @@ ${sheet('Tessa', 'Swimmer · Water', 'OK')}
         expect(merged.match(/\[PARTY\]([\s\S]*?)\[\/PARTY\]/)[1]).toContain('Tessa');
     });
 });
+
+describe('caught while the party is full', () => {
+    it('a full sheet written straight into [BENCHED PARTY] joins the box without dropping anyone', () => {
+        const ai = `[BENCHED PARTY]
+${sheet('Lorraine', 'Desperate Housewife · Normal', 'Benched (caught on Route 2, sent to PC Box 01)')}
+[/BENCHED PARTY]`;
+        const merged = mergeMemo(PRIOR, ai);
+        const benched = merged.match(/\[BENCHED PARTY\]([\s\S]*?)\[\/BENCHED PARTY\]/)[1];
+        for (const n of ['Daisy', 'Pamela', 'Trixie', 'Tessa', 'Lorraine']) expect(benched).toContain(`- ${n} (`);
+        expect(benched.match(/Stats: All 10/g)).toHaveLength(5);
+    });
+});
